@@ -17,9 +17,13 @@ class PrintStats:
             desc=self.cmd_SET_PRINT_STATS_INFO_help)
     def _update_filament_usage(self, eventtime):
         gc_status = self.gcode_move.get_status(eventtime)
-        cur_epos = gc_status['position'].e
-        self.filament_used += (cur_epos - self.last_epos) \
-            / gc_status['extrude_factor']
+        cur_epos = gc_status['gcode_position'].e
+        delta = cur_epos - self.last_epos
+        if delta < -50.:
+            # E axis restarted (tool change sends G92 E0): re-anchor only
+            self.last_epos = cur_epos
+            return
+        self.filament_used += delta / gc_status['extrude_factor']
         self.last_epos = cur_epos
     def set_current_file(self, filename):
         self.reset()
@@ -35,7 +39,7 @@ class PrintStats:
             self.last_pause_time = None
         # Reset last e-position
         gc_status = self.gcode_move.get_status(curtime)
-        self.last_epos = gc_status['position'].e
+        self.last_epos = gc_status['gcode_position'].e
         self.state = "printing"
         self.error_message = ""
     def note_pause(self):
