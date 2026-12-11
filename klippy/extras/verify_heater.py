@@ -47,6 +47,21 @@ class HeaterCheck:
         self.last_target = self.goal_temp = self.error = 0.
         self.goal_systime = self.printer.get_reactor().NEVER
         self.check_timer = None
+        # Sensor plausibility, for the diagnosis only -- the shutdown below is
+        # unchanged. A hotend loses ~2 K/s with its heater off; a bed or a
+        # chamber loses far less. A reading that drops faster than this while
+        # the heater is on is not a heater problem, it is the sensor chain
+        # (thermistor, connector, ADC), and the operator needs to be told that
+        # instead of "not heating at expected rate".
+        if self.heater_name == 'heater_bed':
+            self.sensor_drop_limit = 1.
+        elif self.heater_name == 'chamber_heater':
+            self.sensor_drop_limit = 1.
+        else:
+            self.sensor_drop_limit = 5.
+        self.last_temp = None
+        self.worst_drop = 0.
+        self.worst_drop_target = 0.
     def handle_connect(self):
         if self.printer.get_start_args().get('debugoutput') is not None:
             # Disable verify_heater if outputting to a debug file
@@ -62,6 +77,12 @@ class HeaterCheck:
             reactor.update_timer(self.check_timer, reactor.NEVER)
     def check_event(self, eventtime):
         temp, target = self.heater.get_temp(eventtime)
+        if self.last_temp is not None:
+            drop = self.last_temp - temp
+            if drop > self.worst_drop:
+                self.worst_drop = drop
+                self.worst_drop_target = target
+        self.last_temp = temp
         if temp >= target - self.hysteresis or target <= 0.:
             # Temperature near target - reset checks
             if self.approaching_target and target:
@@ -101,6 +122,18 @@ class HeaterCheck:
         return eventtime + 1.
     def heater_fault(self):
         msg = "Heater %s not heating at expected rate" % (self.heater_name,)
+        if self.worst_drop > self.sensor_drop_limit:
+            # The temperature fell faster than the block can physically cool
+            # while the heater had a target. Verify_heater is right to stop --
+            # a heater driving against a sensor that reads low is a fire risk
+            # -- but the fault to fix is the sensor, and saying so saves the
+            # operator from cleaning a nozzle that was never the problem.
+            msg = ("Heater %s: temperature sensor implausible -- the reading"
+                   " fell %.1f K between two samples (target %.0f), which a"
+                   " heated block cannot do. Check that heater's thermistor"
+                   " connector and cable before anything else"
+                   % (self.heater_name, self.worst_drop,
+                      self.worst_drop_target))
         self.heater.error_info = msg
         logging.error(msg)
         self.printer.invoke_shutdown(msg + HINT_THERMAL)
