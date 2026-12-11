@@ -329,6 +329,17 @@ class GCodeDispatch:
         if not did_ack:
             gcmd.respond_info(msg)
     def request_restart(self, result):
+        if self.printer.run_result is not None:
+            # An exit has already been requested -- the reactor is ending, so
+            # the dwell/wait_moves below can never return: the gcode greenlet
+            # is killed inside them and the caller dies with a GreenletExit
+            # ("Internal error on command: ..."). Seen on this machine as
+            # SAVE_CONFIG issuing two restarts in a row, but any second
+            # requester (a UI sending SAVE_CONFIG and FIRMWARE_RESTART back to
+            # back) walks the same path. First one wins.
+            logging.info("request_restart(%s) ignored, %s already requested",
+                         result, self.printer.run_result)
+            return
         if self.is_printer_ready:
             toolhead = self.printer.lookup_object('toolhead')
             print_time = toolhead.get_last_move_time()

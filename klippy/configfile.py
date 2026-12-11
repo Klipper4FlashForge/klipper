@@ -404,10 +404,24 @@ class ConfigAutoSave:
             msg = "Unable to write config file during SAVE_CONFIG"
             logging.exception(msg)
             raise gcmd.error(msg)
-        # Request a restart
+        # Request a restart.
+        #
+        # ONE request, and it must be firmware_restart: the level board is an
+        # MCU on /dev/ttyS7 that does not come back from a host-only restart,
+        # so `restart` would leave the machine needing a power cycle. The
+        # post-run path answers firmware_restart with a reset of every MCU plus
+        # /usr/prog/bin/wakeup_level.
+        #
+        # There used to be a second `gcode.request_restart('restart')` right
+        # after this one. It could never work: the first call ends the reactor
+        # (request_exit), so the second one -- whose own body starts with
+        # toolhead.dwell() + wait_moves() -- parked the gcode greenlet on a
+        # reactor that was already stopping. The result was a GreenletExit
+        # inside this command, i.e. "Internal error on command: SAVE_CONFIG",
+        # a shutdown and a machine that needed the mains switch -- on every
+        # save, including every tool-offset calibration.
         gcode = self.printer.lookup_object('gcode')
         gcode.request_restart('firmware_restart')
-        gcode.request_restart('restart')
 
 
 ######################################################################
