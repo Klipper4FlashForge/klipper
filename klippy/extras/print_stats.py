@@ -10,6 +10,10 @@ class PrintStats:
         self.gcode_move = printer.load_object(config, 'gcode_move')
         self.reactor = printer.get_reactor()
         self.reset()
+        printer.register_event_handler("gcode_move:pre_activate_extruder",
+                                       self._handle_pre_activate_extruder)
+        printer.register_event_handler("gcode_move:post_activate_extruder",
+                                       self._handle_post_activate_extruder)
         # Register commands
         self.gcode = printer.lookup_object('gcode')
         self.gcode.register_command(
@@ -21,6 +25,14 @@ class PrintStats:
         self.filament_used += (cur_epos - self.last_epos) \
             / gc_status['extrude_factor']
         self.last_epos = cur_epos
+    def _handle_pre_activate_extruder(self):
+        # Count what the outgoing extruder moved since the last sample
+        if self.print_start_time is not None and self.last_pause_time is None:
+            self._update_filament_usage(self.reactor.monotonic())
+    def _handle_post_activate_extruder(self):
+        # Measure from the incoming extruder's E position from here on
+        gc_status = self.gcode_move.get_status(self.reactor.monotonic())
+        self.last_epos = gc_status['position'].e
     def set_current_file(self, filename):
         self.reset()
         self.filename = filename

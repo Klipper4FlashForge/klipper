@@ -68,9 +68,14 @@ class GCodeMove:
                      self.homing_position, self.speed_factor,
                      self.extrude_factor, self.speed)
     def _handle_activate_extruder(self):
+        # Every extruder has its own E origin, so last_position[3] jumps here
+        # without any filament moving.  Anything that differences E over time
+        # settles the outgoing extruder before the jump and re-anchors after.
+        self.printer.send_event("gcode_move:pre_activate_extruder")
         self.reset_last_position()
         self.extrude_factor = 1.
         self.base_position[3] = self.last_position[3]
+        self.printer.send_event("gcode_move:post_activate_extruder")
     def _handle_home_rails_end(self, homing_state, rails):
         self.reset_last_position()
         for axis in homing_state.get_axes():
