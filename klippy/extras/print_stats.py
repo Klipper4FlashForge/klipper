@@ -70,6 +70,9 @@ class PrintStats:
         self.state = state
         self.error_message = error_message
         eventtime = self.reactor.monotonic()
+        if self.last_pause_time is None:
+            # Count what was extruded since the last status poll
+            self._update_filament_usage(eventtime)
         self.total_duration = eventtime - self.print_start_time
         if self.filament_used < 0.0000001:
             # No positive extusion detected during print
